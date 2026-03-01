@@ -1,4 +1,4 @@
-# Spring Cloud Bus 설정 갱신시 `@Value` 값 미적용 문제 해결
+# Spring Cloud Bus 설정 갱신시 `@Value` 값 미적용 문제
 
 > **요약 **
 > - **문제:** Spring Cloud Bus를 통해 설정(yml)을 갱신해도 `@Value`로 주입받은 값이 업데이트되지 않음.
@@ -129,6 +129,71 @@ public class TokenGenerator {
                 .expiration(new Date(date.getTime() + tokenProperties.getRefreshExpirationTime()))
                 .signWith(getSecretKey())
                 .compact();
+    }
+}
+```
+</details>
+
+---
+
+# Docker 기반 Jenkins에서 TestContainers 테스트 실패 문제
+
+> **요약 **
+> - **문제:** Jenkins 파이프라인 빌드중 TestContainers 에 관련된 문제로 인해 테스트가 실패.
+> - **원인:** Ryuk 컨테이너 초기화와 TestContainers가 `HostPortWaitStrategy`를 사용해 컨테이너를 실행하려고 하는 도중 Jenkins 컨테이너 내부에서 TestContainers가 실행되는 바람에 Redis 호스트 주소에 직접 접근할 수 없어 문제가 발생.
+> - **해결:** `Ryuk` 컨테이너 비활성화와 Jenkins의 Docker Pipeline 플러그인을 사용하여 파이프라인 내에서 빌드와 테스트 단계에서만 일회용으로 컨테이너를 동적으로 띄우도록 설정하여 문제를 해결.
+
+## 1. 첫번째 문제: RyukResourceReaper 실패
+애플리케이션 Jenkins 파이프라인 빌드중 **TestContainers** 초기화 단계에서 `RyukResourceReaper` 관련 예외가 발생하여 테스트가 실패됨
+
+### 문제 원인
+**TestContainers**는 테스트중 실행된 컨테이너를 정리하기 위해 `Ryuk`라는 보조 컨테이너를 실행한다
+현재 **Jenkins**는 **Docker** 컨테이너를 통해 실행되고 있는데 `Ryuk`가 **Docker 소켓**을 제어하려는 과정에서 권한 문제로 인해 발생.
+
+### 해결
+Jenkins 파이프라인 환경 변수에 `Ryuk` 비활성화 옵션을 주입하여 해결 
+```
+env.TESTCONTAINERS_RYUK_DISABLED = "true
+```
+
+## 2. 두번째 문제: HostPortWaitStrategy 실패
+빌드 진행 도중 `ContainerLaunchException`과 함께 연결 시간 초과 예외가 발생
+로그를 확인하니 `Testcontainers`가 띄운 `Redis` 컨테이너를 확인하지 못하고 `HostPortWaitStrategy` 단계에서 타임아웃이 발생.
+
+### 문제 원인
+**Testcontainers**는 컨테이너가 정상적으로 실행되었는지 확인하기 위해 `HostPortWaitStrategy`를 사용해 컨테이너를 실행, 컨테이너의 포트를 호스트에 바인딩, 테스트 코드가 해당 호스트 `IP:PORT`로 접속하여 준비상태를 확인하는 절차를 진행한다.
+**Testcontainers**는 **Redis** 컨테이너의 포트를 호스트 기준 주소로 접근하려 하지만 **Jenkins**는 컨테이너 내부에서 실행되고 있기 때문에 호스트 주소에 직접 접근할 수 없어 문제가 발생
+
+### 해결
+Jenkins 컨테이너 내부에서 실행되는 테스트 코드가 **Testcontainers**가 생성한 **Redis** 컨테이너에서 접근할 수 없는 구조가 문제였다 따라서 테스트가 실행되는 환경 자체를 **Jenkin 내부가 아닌 밖으로 빼서 호스트와 동일한 네트워크를 사용하는 별도의 컨테이너에서 수행하도록 하는 방법을 사용.
+이를 위해 Jenkins의 `Docker Pipeline` 플러그인을 사용하여 파이프라인 내에서 빌드와 테스트 단계에서만 일회용으로 컨테이너를 동적으로 띄울 수 있도록 설정하여 **Testcontainers**가 실행한 **Redis**컨테이너에 빌드 컨테이너가 `localhost` 기준으로 접근할 수 있도록 변경함.
+
+<details>
+<summary><b>젠킨스 파이프라인 스크립트</b></summary>
+
+```pipeline
+pipeline {
+...
+	stage('Build & Test') {
+    	agent {
+        	docker {
+            	image 'eclipse-temurin:21-jdk'
+                args '-v /var/run/docker.sock:/var/run/docker.sock --network host' //호스트 네트워크 공유
+                reuseNode true
+            }
+        }
+        
+        steps {
+        	dir('user-service') {
+            	script {
+                	env.TESTCONTAINERS_HOST_OVERRIDE = "localhost"
+                    env.TESTCONTAINERS_RYUK_DISABLED = "true"
+                    
+                    sh "chmod +x gradlew"
+                    sh "./gradlew clean build"
+                }
+            }
+        }
     }
 }
 ```
