@@ -140,7 +140,7 @@ public class TokenGenerator {
 
 > **요약 **
 > - **문제:** Jenkins 파이프라인 빌드중 TestContainers 에 관련된 문제로 인해 테스트가 실패.
-> - **원인:** Ryuk 컨테이너 초기화와 TestContainers가 `HostPortWaitStrategy`를 사용해 컨테이너를 실행하려고 하는 도중 Jenkins 컨테이너 내부에서 TestContainers가 실행되는 바람에 Redis 호스트 주소에 직접 접근할 수 없어 문제가 발생.
+> - **원인:** Jenkins가 Docker 컨테이너 내부에서 실행되는 구조로 인해, Ryuk 컨테이너 초기화 과정에서 문제가 발생하였으며, Testcontainers가 `HostPortWaitStrategy`를 통해 Redis 컨테이너의 호스트 포트에 접근하는 과정에서 네트워크 제약으로 인해 정상적인 연결이 이루어지지 않음
 > - **해결:** `Ryuk` 컨테이너 비활성화와 Jenkins의 Docker Pipeline 플러그인을 사용하여 파이프라인 내에서 빌드와 테스트 단계에서만 일회용으로 컨테이너를 동적으로 띄우도록 설정하여 문제를 해결.
 
 ## 1. 첫번째 문제: RyukResourceReaper 실패
