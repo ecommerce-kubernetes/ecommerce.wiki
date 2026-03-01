@@ -1,0 +1,1 @@
+#Spring Cloud Bus 설정 갱신 시 @Value 값이 변경되지 않는 문제
