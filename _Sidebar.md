@@ -2,7 +2,7 @@
   <details>
     <summary>목록</summary>
     <ul> 
-      <a href="">공통 및 인프라</a>
+      <a href="https://github.com/ecommerce-kubernetes/ecommerce/wiki/%5BTroubleshooting%5D-%EA%B3%B5%ED%86%B5-%EB%B0%8F-%EC%9D%B8%ED%94%84%EB%9D%BC">공통 및 인프라</a>
     </ul>
   </details>
 <h1>성능 최적화</h1>
